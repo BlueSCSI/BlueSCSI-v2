@@ -18,36 +18,43 @@
 
 set -euo pipefail
 
-# Require Bash 4+ for associative arrays
-if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
-    echo "Error: build.sh requires Bash 4.0 or later (you have ${BASH_VERSION})."
-    echo ""
-    echo "macOS ships Bash 3.2 due to GPL v3 licensing. To fix:"
-    echo "  brew install bash"
-    echo "Then re-run with:  /opt/homebrew/bin/bash build.sh"
-    echo "Or add /opt/homebrew/bin/bash to /etc/shells and update your PATH."
-    exit 1
-fi
-
 # Build BlueSCSI firmware targets
 # Usage: ./build.sh [target...]       Build specified (or all default) targets
 #        ./build.sh clean [target...]  Remove build artifacts
 
 # Default targets
-declare -A TARGETS=(
-    [Pico_DaynaPORT]=pico_w
-    [Pico_Audio_SPDIF]=pico_w
-    [Pico_2_DaynaPORT]=pico2_w
-    [Pico_2_Audio_SPDIF]=pico2_w
-    [Ultra]=bluescsi_ultra
-    [Ultra_Wide]=bluescsi_ultra_wide
-)
+TARGETS="
+Pico_DaynaPORT:pico_w
+Pico_Audio_SPDIF:pico_w
+Pico_2_DaynaPORT:pico2_w
+Pico_2_Audio_SPDIF:pico2_w
+Ultra:bluescsi_ultra
+Ultra_Wide:bluescsi_ultra_wide
+"
 
 # Non-default targets (build only when explicitly requested)
-declare -A EXTRA_TARGETS=(
-    [Pico]=pico
-    [Pico_2]=pico2
-)
+EXTRA_TARGETS="
+Pico:pico
+Pico_2:pico2
+"
+
+lookup_board() {
+    local entry
+    for entry in ${TARGETS} ${EXTRA_TARGETS}; do
+        if [ "${entry%%:*}" = "$1" ]; then
+            echo "${entry#*:}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+all_target_names() {
+    local entry
+    for entry in ${TARGETS} ${EXTRA_TARGETS}; do
+        echo "${entry%%:*}"
+    done
+}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_ROOT="${SCRIPT_DIR}/build"
@@ -96,32 +103,28 @@ if [ "${1:-}" = "clean" ]; then
 fi
 
 # --- resolve targets ---
+BUILD_TARGETS=""
 if [ $# -gt 0 ]; then
-    declare -A BUILD_TARGETS
     for target in "$@"; do
-        if [[ -v "TARGETS[$target]" ]]; then
-            BUILD_TARGETS[$target]=${TARGETS[$target]}
-        elif [[ -v "EXTRA_TARGETS[$target]" ]]; then
-            BUILD_TARGETS[$target]=${EXTRA_TARGETS[$target]}
+        if board=$(lookup_board "${target}"); then
+            BUILD_TARGETS="${BUILD_TARGETS} ${target}:${board}"
         else
-            echo "Unknown target: $target"
-            echo "Available targets: ${!TARGETS[*]} ${!EXTRA_TARGETS[*]}"
+            echo "Unknown target: ${target}"
+            echo "Available targets: $(all_target_names | tr '\n' ' ')"
             exit 1
         fi
     done
 else
-    declare -A BUILD_TARGETS
-    for target in "${!TARGETS[@]}"; do
-        BUILD_TARGETS[$target]=${TARGETS[$target]}
-    done
+    BUILD_TARGETS="${TARGETS}"
 fi
 
 mkdir -p "${OUTPUT_DIR}"
 
-FAILED=()
+FAILED=""
 
-for target in "${!BUILD_TARGETS[@]}"; do
-    board=${BUILD_TARGETS[$target]}
+for entry in ${BUILD_TARGETS}; do
+    target=${entry%%:*}
+    board=${entry#*:}
     build_dir="${BUILD_ROOT}/${target}"
     echo -e "${BOLD_CYAN}========================================${RESET}"
     echo -e "${BOLD_CYAN}Building${RESET} ${BOLD}BlueSCSI_${target}${RESET} ${CYAN}(board=${board})${RESET}"
@@ -141,7 +144,7 @@ for target in "${!BUILD_TARGETS[@]}"; do
         fi
     else
         echo -e "${BOLD_RED}FAILED: BlueSCSI_${target}${RESET}"
-        FAILED+=("${target}")
+        FAILED="${FAILED} ${target}"
     fi
     echo ""
 done
@@ -151,8 +154,8 @@ echo -e "${BOLD_GREEN}Build complete.${RESET} Firmware files in: ${OUTPUT_DIR}/"
 ls -la "${OUTPUT_DIR}/"
 echo ""
 
-if [ ${#FAILED[@]} -gt 0 ]; then
-    echo -e "${BOLD_RED}FAILED targets: ${FAILED[*]}${RESET}"
+if [ -n "${FAILED}" ]; then
+    echo -e "${BOLD_RED}FAILED targets:${FAILED}${RESET}"
     exit 1
 fi
 
