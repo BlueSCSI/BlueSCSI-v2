@@ -76,6 +76,10 @@ SECTIONS
         *libgcc.a:cmse_nonsecure_call.o
 
 /* =============================================================== */
+        /* Keep TLS code in flash */
+        *tls.c.o(.text .text*)
+        *BlueSCSI_tls_anchors.cpp.o(.text .text*)
+
     /* Exclude as much code from flash as possible as the RP2350 series has twice as much SRAM */
         *(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a: *SCSI2SD* *sdfat* *minIni* *CUEParser* *.cpp.o) .text*)
 
@@ -151,6 +155,9 @@ SECTIONS
         "ERROR: Pico second stage bootloader must be no more than 256 bytes in size")
 
     .rodata : {
+        *tls.c.o(.rodata .rodata*)
+        *BlueSCSI_tls_anchors.cpp.o(.rodata .rodata*)
+
         /* Exclude as many constants as possible from flash as corresponding to the code that has been removed from flash
             to keep the MCU from having to hit flash while it is executing in SRAM */
         *(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a: *SCSI2SD* *sdfat* *minIni* *CUEParser* *.cpp.o) .rodata*)

@@ -628,14 +628,14 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
         img.scsiId = target_idx | S2S_CFG_TARGET_ENABLED;
         img.sdSectorStart = 0;
 
-        if (img.scsiSectors == 0 && type != S2S_CFG_NETWORK && type != S2S_CFG_AMIGAWIFI && type != S2S_CFG_PRINTER && !img.file.isFolder())
+        if (img.scsiSectors == 0 && type != S2S_CFG_NETWORK && type != S2S_CFG_AMIGAWIFI && type != S2S_CFG_PRINTER && type != S2S_CFG_TLS && !img.file.isFolder())
         {
             logmsg("---- Error: image file ", filename, " is empty");
             img.file.close();
             return false;
         }
         uint32_t sector_begin = 0, sector_end = 0;
-        if (img.file.isRom() || type == S2S_CFG_NETWORK || type == S2S_CFG_AMIGAWIFI || img.file.isFolder())
+        if (img.file.isRom() || type == S2S_CFG_NETWORK || type == S2S_CFG_AMIGAWIFI || type == S2S_CFG_TLS || img.file.isFolder())
         {
             // ROM is always contiguous, no need to log
         }
@@ -748,6 +748,11 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Zip 100 disk (", (int)img.file.size(), " bytes) is not exactly ", ZIP100_DISK_SIZE, " bytes, may not work correctly");
             }
         }
+        else if (type == S2S_CFG_TLS)
+        {
+            logmsg("---- Configuring as TLS based on image name");
+            img.deviceType = S2S_CFG_TLS;
+        }
         else if (type == S2S_CFG_PRINTER)
         {
             logmsg("---- Configuring as printer (LaserWriter IISC)");
@@ -770,7 +775,7 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             }
         }
 
-        if (type != S2S_CFG_OPTICAL && type != S2S_CFG_NETWORK && type != S2S_CFG_AMIGAWIFI && type != S2S_CFG_PRINTER)
+        if (type != S2S_CFG_OPTICAL && type != S2S_CFG_NETWORK && type != S2S_CFG_AMIGAWIFI && type != S2S_CFG_PRINTER && type != S2S_CFG_TLS)
         {
             autoConfigGeometry(img);
         }
@@ -783,7 +788,7 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             logmsg("---- Vendor / product id set from image file name");
         }
 
-        if (type == S2S_CFG_NETWORK || type == S2S_CFG_AMIGAWIFI)
+        if (type == S2S_CFG_NETWORK || type == S2S_CFG_AMIGAWIFI || type == S2S_CFG_TLS)
         {
             // prefetch not used, skip emitting log message
         }
@@ -1613,18 +1618,18 @@ uint8_t diskEjectButtonUpdate(bool immediate)
 bool g_test_network_devices_configured = false;
 #endif
 
-bool scsiDiskCheckAnyNetworkDevicesConfigured()
+bool scsiDiskCheckAnyDevicesConfigured(S2S_CFG_TYPE type)
 {
 #ifdef INIT_TEST
     /* Allow tests to override network device detection */
-    if (g_test_network_devices_configured)
+    if (g_test_network_devices_configured && (type == S2S_CFG_NETWORK || type == S2S_CFG_AMIGAWIFI))
     {
         return true;
     }
 #endif
     for (int i = 0; i < S2S_MAX_TARGETS; i++)
     {
-        if (g_DiskImages[i].file.isOpen() && g_DiskImages[i].isTargetEnabled() && (g_DiskImages[i].deviceType == S2S_CFG_NETWORK || g_DiskImages[i].deviceType == S2S_CFG_AMIGAWIFI))
+        if (g_DiskImages[i].file.isOpen() && g_DiskImages[i].isTargetEnabled() && g_DiskImages[i].deviceType == type)
         {
             return true;
         }
@@ -1878,7 +1883,8 @@ static void doFormatUnitHeader(void)
 
 static uint64_t getCapacityBlocks(image_config_t &img, uint32_t bytesPerSector)
 {
-    if (unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_NETWORK) || unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_AMIGAWIFI))
+    if (unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_NETWORK) || unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_AMIGAWIFI)
+        || unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_TLS))
     {
         return 1;
     }

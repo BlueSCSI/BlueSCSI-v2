@@ -111,6 +111,7 @@
 #define DRIVEINFO_TAPE      {"BLUESCSI", "TAPE",      PLATFORM_REVISION, ""}
 #define DRIVEINFO_AMIGAWIFI {"AmigaNET", "SCSI/Link", "1.0f", ""}
 #define DRIVEINFO_PRINTER   {"APPLE",    "PERSONAL LASER", "1.00", ""}
+#define DRIVEINFO_TLS       {"BlueSCSI", "TLS",       "1.0",  ""}
 
 // Default block size
 #define DEFAULT_BLOCKSIZE 512
