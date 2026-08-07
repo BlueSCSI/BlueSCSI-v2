@@ -27,7 +27,9 @@ extern "C" {
 
 #include <cyw43.h>
 #include <pico/cyw43_arch.h>
+#include <pico/cyw43_driver.h>
 #include <pico/unique_id.h>
+#include <hardware/clocks.h>
 
 #ifndef CYW43_IOCTL_GET_RSSI
 #define CYW43_IOCTL_GET_RSSI (0xfe)
@@ -38,6 +40,19 @@ extern "C" {
 #define PICO_W_LED_OFF() cyw43_arch_gpio_put(PICO_W_GPIO_LED_PIN, 0)
 #define PICO_W_LONG_BLINK_DELAY 200
 #define PICO_W_SHORT_BLINK_DELAY 75
+
+// Keep the CYW43 PIO clock near the SDK default (~62.5 MHz, 31.25 MHz SPI) across speed grades.
+#define CYW43_PIO_TARGET_HZ 62500000u
+
+static void platform_network_set_bus_clkdiv()
+{
+#if CYW43_PIO_CLOCK_DIV_DYNAMIC
+	uint32_t div256 = (uint32_t)(((uint64_t)clock_get_hz(clk_sys) * 256u) / CYW43_PIO_TARGET_HZ);
+	if (div256 < 256u)
+		div256 = 256u;
+	cyw43_set_pio_clkdiv_int_frac8(div256 / 256u, (uint8_t)(div256 % 256u));
+#endif
+}
 
 // A default DaynaPort-compatible MAC
 static const char defaultMAC[] = { 0x00, 0x80, 0x19, 0xc0, 0xff, 0xee };
@@ -110,16 +125,13 @@ int platform_network_init(char *mac)
 		return -1;
 	}
 
-	// long signal blink at network initialization
-	PICO_W_LED_OFF();
-	PICO_W_LED_ON();
-	platform_delay_ms(PICO_W_LONG_BLINK_DELAY);
-	PICO_W_LED_OFF();
-
 	logmsg(" ");
 	logmsg("=== Network Initialization ===");
 
 	memset(wifi_network_list, 0, sizeof(wifi_network_list));
+
+	// Recompute divider after speed-grade reclock
+	platform_network_set_bus_clkdiv();
 
 	cyw43_deinit(&cyw43_state);
 	cyw43_init(&cyw43_state);
@@ -149,6 +161,19 @@ int platform_network_init(char *mac)
 	// setting the MAC requires libpico to be compiled with CYW43_USE_OTP_MAC=0
 	memcpy(cyw43_state.mac, mac, sizeof(cyw43_state.mac));
 	cyw43_arch_enable_sta_mode();
+
+	// cyw43_arch_enable_sta_mode() ignores errors from cyw43_wifi_on()
+	if (cyw43_state.itf_state == 0)
+		logmsg("ERROR: Wi-Fi interface did not come up (CYW43/RM2 did not respond). "
+		       "Scans and joins will fail. Check the SpeedGrade setting in ", CONFIGFILE);
+	else
+	{
+		// long signal blink at network initialization
+		PICO_W_LED_OFF();
+		PICO_W_LED_ON();
+		platform_delay_ms(PICO_W_LONG_BLINK_DELAY);
+		PICO_W_LED_OFF();
+	}
 
 	cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, read_mac);
 	char mac_hex_string[4*6] = {0};
@@ -303,6 +328,7 @@ int platform_network_send(uint8_t *buf, size_t len)
 
 bool platform_network_iface_check()
 {
+	platform_network_set_bus_clkdiv();
 	cyw43_deinit(&cyw43_state);
 	cyw43_init(&cyw43_state);
 	network_iface_present = (0 == cyw43_gpio_set(&cyw43_state, PICO_W_GPIO_LED_PIN, 1));
@@ -311,6 +337,7 @@ bool platform_network_iface_check()
 
 void platform_network_deinit()
 {
+	platform_network_set_bus_clkdiv();
 	cyw43_init(&cyw43_state);
 	cyw43_gpio_set(&cyw43_state, PICO_W_GPIO_LED_PIN, 0);
 	// CD audio holds the regulator in PWM mode through WL_GPIO1: keep the chip up
@@ -384,7 +411,11 @@ int platform_network_wifi_start_scan()
 
 	cyw43_wifi_scan_options_t scan_options = { 0 };
 	memset(wifi_network_list, 0, sizeof(wifi_network_list));
-	return cyw43_wifi_scan(&cyw43_state, &scan_options, NULL, platform_network_wifi_scan_result);
+	int ret = cyw43_wifi_scan(&cyw43_state, &scan_options, NULL, platform_network_wifi_scan_result);
+	if (ret != 0)
+		logmsg("Failed to start Wi-Fi scan: ", ret,
+		       cyw43_state.itf_state == 0 ? " (Wi-Fi interface is down)" : "");
+	return ret;
 }
 
 int platform_network_wifi_scan_finished()
