@@ -642,6 +642,25 @@ def cmd_check(args):
     return 1 if any_changes else 0
 
 
+def ram_spare(elf_path):
+    """Bytes a patch can still add to RAM before the link fails.
+
+    The heap section starts at __end__ and must hold HeapSize before
+    __HeapLimit, so the spare room is what is left after that reservation.
+    The percentage hides it: Pico_Audio_SPDIF reads 98.6% used with a few
+    hundred bytes spare, and the linker error ("cannot move location counter
+    backwards") does not say how far over a build is.
+    """
+    syms = {}
+    for line in run(["arm-none-eabi-nm", str(elf_path)]).splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2] in ("__end__", "__HeapLimit", "HeapSize"):
+            syms[parts[2]] = int(parts[0], 16)
+    if "__end__" not in syms or "__HeapLimit" not in syms:
+        return None
+    return syms["__HeapLimit"] - syms["__end__"] - syms.get("HeapSize", 0)
+
+
 # ── Summary mode ─────────────────────────────────────────────────────
 
 
@@ -670,6 +689,10 @@ def cmd_summary(args):
             cap = region_capacity(region, is_rp2350)
             pct = val / cap * 100 if cap > 0 else 0
             parts.append(f"{region} {format_size(val):>10} / {format_size(cap)} [{pct:.1f}%]")
+
+        spare = ram_spare(elfs[target])
+        if spare is not None:
+            parts.append(f"RAM spare {spare} B" + (" (TIGHT)" if spare < 4096 else ""))
 
         print(f"  {target:<{max_name}}  {'  |  '.join(parts)}")
 
