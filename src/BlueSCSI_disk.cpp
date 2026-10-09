@@ -1764,6 +1764,15 @@ void s2s_configInit(S2S_BoardCfg* config)
         logmsg("-- WiFiSecurity = ", tmp);
     }
 
+    // 64 characters is one over the longest passphrase, WPA3 allows longer ones
+    if (strlen(config->wifiPassword) == 64
+        && config->wifiSecurity != WIFI_SECURITY_WPA3 && config->wifiSecurity != WIFI_SECURITY_WPA3_WPA2
+        && strspn(config->wifiPassword, "0123456789abcdefABCDEF") != 64)
+    {
+        logmsg("ERROR: WiFiPassword is 64 characters but not a hex key, not joining Wi-Fi");
+        config->wifiSSID[0] = '\0';
+    }
+
 }
 
 extern "C"
