@@ -767,12 +767,20 @@ static pin_setup_state_t read_setup_ack_pin()
 // no parameters and should return nothing, operating via side-effects only.
 mutex g_core1_mutex;
 extern uint32_t __StackOneBottom;
+#ifdef BLUESCSI_TLS
+// TLS runs BearSSL on core 1 which needs much more stack than the 2KB default in SCRATCH_X
+#define CORE1_TLS_STACK_SIZE 12288
+static uint32_t g_core1_tls_stack[CORE1_TLS_STACK_SIZE / sizeof(uint32_t)] __attribute__((aligned(8)));
+static uint32_t *const g_core1_stack_bottom = g_core1_tls_stack;
+#else
+static uint32_t *const g_core1_stack_bottom = &__StackOneBottom;
+#endif
 __attribute__((section(".time_critical.core1_handler")))
 static void core1_handler() {
 #ifdef BLUESCSI_MCU_RP23XX
     // Set stack overflow protection for core1
     // +32 bytes headroom for exception entry frame
-    uint32_t core1_limit = (uint32_t)&__StackOneBottom + 32;
+    uint32_t core1_limit = (uint32_t)g_core1_stack_bottom + 32;
     asm volatile("msr MSPLIM, %0" : : "r"(core1_limit) : "memory");
 #endif
     while (1) {
@@ -783,6 +791,31 @@ static void core1_handler() {
         mutex_exit(&g_core1_mutex);
     }
 }
+
+#ifdef BLUESCSI_TLS
+static void (*volatile g_core1_call_func)(void);
+static volatile bool g_core1_call_done;
+
+static void core1_call_wrapper()
+{
+    g_core1_call_func();
+    __dmb();
+    g_core1_call_done = true;
+}
+
+void platform_run_on_core1(void (*func)(void))
+{
+    g_core1_call_func = func;
+    g_core1_call_done = false;
+    __dmb();
+    multicore_fifo_push_blocking((uintptr_t)&core1_call_wrapper);
+    while (!g_core1_call_done)
+    {
+        tight_loop_contents();
+    }
+    __dmb();
+}
+#endif
 
 static bool is2023a = false;
 bool checkIs2023a() {
@@ -1080,7 +1113,11 @@ void platform_late_init()
 
     dbgmsg("Starting Core1 dispatcher");
     mutex_init(&g_core1_mutex);
+#ifdef BLUESCSI_TLS
+    multicore_launch_core1_with_stack(core1_handler, g_core1_tls_stack, sizeof(g_core1_tls_stack));
+#else
     multicore_launch_core1(core1_handler);
+#endif
 
     if (!g_scsi_initiator)
     {

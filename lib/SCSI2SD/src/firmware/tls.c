@@ -41,20 +41,26 @@ struct br_x509_insecure_context {
 	br_x509_decoder_context ctx;
 } x509_insecure;
 
-enum tls_engine_op {
-	TLS_OP_CLIENT_RESET,
-	TLS_OP_RECVREC_ACK,
-	TLS_OP_RECVAPP_ACK,
-	TLS_OP_SENDREC_ACK,
-	TLS_OP_SENDAPP_ACK,
-	TLS_OP_FLUSH,
-	TLS_OP_CLOSE,
-};
+static struct {
+	enum tls_engine_op {
+		TLS_OP_CLIENT_RESET,
+		TLS_OP_RECVREC_ACK,
+		TLS_OP_RECVAPP_ACK,
+		TLS_OP_SENDREC_ACK,
+		TLS_OP_SENDAPP_ACK,
+		TLS_OP_FLUSH,
+		TLS_OP_CLOSE,
+	} op;
+	struct tls_context_entry *tce;
+	size_t len;
+	const char *hostname;
+} tls_engine_call;
 
 void br_x509_insecure_init(struct br_x509_insecure_context *ctx);
 void br_x509_dates_init(struct br_x509_dates_context *ctx, br_x509_minimal_context *xc);
 static void tls_engine(enum tls_engine_op op, struct tls_context_entry *tce, size_t len, const char *hostname);
 static void tls_error_message(struct tls_context_entry *tce, int err, char *buf, size_t len);
+static void tls_engine_call_core1(void);
 
 void scsiTLSInit()
 {
@@ -517,27 +523,38 @@ int scsiTLSCommand()
 static void tls_engine(enum tls_engine_op op, struct tls_context_entry *tce, size_t len,
   const char *hostname)
 {
-	switch (op) {
+	tls_engine_call.op = op;
+	tls_engine_call.tce = tce;
+	tls_engine_call.len = len;
+	tls_engine_call.hostname = hostname;
+	platform_run_on_core1(tls_engine_call_core1);
+}
+
+static void tls_engine_call_core1(void)
+{
+	br_ssl_engine_context *eng = &tls_engine_call.tce->sc.eng;
+
+	switch (tls_engine_call.op) {
 	case TLS_OP_CLIENT_RESET:
-		br_ssl_client_reset(&tce->sc, hostname, 0);
+		br_ssl_client_reset(&tls_engine_call.tce->sc, tls_engine_call.hostname, 0);
 		break;
 	case TLS_OP_RECVREC_ACK:
-		br_ssl_engine_recvrec_ack(&tce->sc.eng, len);
+		br_ssl_engine_recvrec_ack(eng, tls_engine_call.len);
 		break;
 	case TLS_OP_RECVAPP_ACK:
-		br_ssl_engine_recvapp_ack(&tce->sc.eng, len);
+		br_ssl_engine_recvapp_ack(eng, tls_engine_call.len);
 		break;
 	case TLS_OP_SENDREC_ACK:
-		br_ssl_engine_sendrec_ack(&tce->sc.eng, len);
+		br_ssl_engine_sendrec_ack(eng, tls_engine_call.len);
 		break;
 	case TLS_OP_SENDAPP_ACK:
-		br_ssl_engine_sendapp_ack(&tce->sc.eng, len);
+		br_ssl_engine_sendapp_ack(eng, tls_engine_call.len);
 		break;
 	case TLS_OP_FLUSH:
-		br_ssl_engine_flush(&tce->sc.eng, 0);
+		br_ssl_engine_flush(eng, 0);
 		break;
 	case TLS_OP_CLOSE:
-		br_ssl_engine_close(&tce->sc.eng);
+		br_ssl_engine_close(eng);
 		break;
 	}
 }
