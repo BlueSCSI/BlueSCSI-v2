@@ -166,13 +166,21 @@ typedef enum
 	UNSUCCESSFUL_SOFT_RESET                                = 0x4600,
 	WRITE_ERROR_AUTO_REALLOCATION_FAILED                   = 0x0C02,
 	WRITE_ERROR_RECOVERED_WITH_AUTO_REALLOCATION           = 0x0C01,
-	WRITE_PROTECTED                                        = 0x2700
+	WRITE_PROTECTED                                        = 0x2700,
+
+	// Sequential-access devices
+	FILEMARK_DETECTED                                      = 0x0001,
+	END_OF_PARTITION_MEDIUM_DETECTED                       = 0x0002,
+	BEGINNING_OF_PARTITION_MEDIUM_DETECTED                 = 0x0004,
+	END_OF_DATA_DETECTED                                   = 0x0005,
+	WRITE_ERROR                                            = 0x0C00
 } SCSI_ASC_ASCQ;
 
 typedef struct
 {
 	bool filemark;
 	bool eom;
+	bool ili; // Incorrect length indicator
 	uint32_t info;
 	uint8_t code;
 	uint16_t asc;

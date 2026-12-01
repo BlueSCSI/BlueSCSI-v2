@@ -17,6 +17,17 @@
 #ifndef TAPE_H
 #define TAPE_H
 
+#include <stdint.h>
+
 int scsiTapeCommand(void);
+
+// Density code a tape drive reports in MODE SENSE: the one the host
+// selected with MODE SELECT, else the configured default
+uint8_t scsiTapeDensityCode(void);
+
+// True when the tape drive transfers variable-length blocks: the host
+// selected a block length of zero, or the image holds records of individual
+// lengths and the host has not selected a fixed block length
+int scsiTapeVariableBlocks(void);
 
 #endif
