@@ -91,7 +91,14 @@ typedef struct
 	uint16_t bytesPerSector;
 	uint8_t tapeDensity;      // Density code from the block descriptor, 0 for the configured default
 	uint8_t tapeBufferedMode; // Buffered mode bits (6..4) of the mode parameter header
+	uint8_t tapeBlockMode;    // TAPE_BLOCK_MODE_*: block mode the host selected with MODE SELECT
 } LiveCfg;
+
+// Tape block mode: the image default until the host selects fixed-length
+// blocks or, with a block length of zero, variable-length blocks
+#define TAPE_BLOCK_MODE_DEFAULT 0
+#define TAPE_BLOCK_MODE_FIXED 1
+#define TAPE_BLOCK_MODE_VARIABLE 2
 
 typedef struct
 {

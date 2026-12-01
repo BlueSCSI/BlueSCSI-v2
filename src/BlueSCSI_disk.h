@@ -34,6 +34,7 @@
 #include <scsi2sd.h>
 #include <scsiPhy.h>
 #include "ImageBackingStore.h"
+#include "BlueSCSI_tape_records.h"
 #include "BlueSCSI_config.h"
 #include <CUEParser.h>
 
@@ -71,6 +72,7 @@ struct image_config_t: public S2S_TargetCfg
     bool     tape_load_next_file;
     uint32_t tape_capacity_mb; // maximum tape length in megabytes from configuration, 0 for unlimited
     uint8_t tape_density; // density code reported for the medium when the host has not selected one
+    TapeRecordImage tape_records; // head state of a record-structured (SIMH TAP or TPC) tape image
     // True if there is a subdirectory of images for this target
     bool image_directory;
 
@@ -155,6 +157,10 @@ bool scsiDiskFolderContainsCueSheet(FsFile *dir);
 
 // Checks if the directory name is for multi tagged tapes
 bool scsiDiskFolderIsTapeFolder(FsFile *dir);
+
+// Recognize the format of the tape image just opened and position it at
+// beginning of tape
+void scsiTapeOpenImage(image_config_t &img);
 
 // Checks if the directory name matches the PR<N>/ printer convention
 // (e.g. "PR4"). Such a folder both registers a SCSI printer and serves

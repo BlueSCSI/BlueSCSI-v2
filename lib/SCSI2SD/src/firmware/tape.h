@@ -25,4 +25,9 @@ int scsiTapeCommand(void);
 // selected with MODE SELECT, else the configured default
 uint8_t scsiTapeDensityCode(void);
 
+// True when the tape drive transfers variable-length blocks: the host
+// selected a block length of zero, or the image holds records of individual
+// lengths and the host has not selected a fixed block length
+int scsiTapeVariableBlocks(void);
+
 #endif

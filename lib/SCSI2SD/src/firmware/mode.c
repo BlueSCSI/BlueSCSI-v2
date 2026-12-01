@@ -442,8 +442,12 @@ static void doModeSense(
 
 		scsiDev.data[idx++] = 0; // reserved
 
-		// Block length
+		// Block length; zero for a tape drive in variable block mode
 		uint32_t bytesPerSector = scsiDev.target->liveCfg.bytesPerSector;
+		if (scsiDev.target->cfg->deviceType == S2S_CFG_SEQUENTIAL && scsiTapeVariableBlocks())
+		{
+			bytesPerSector = 0;
+		}
 		scsiDev.data[idx++] = bytesPerSector >> 16;
 		scsiDev.data[idx++] = bytesPerSector >> 8;
 		scsiDev.data[idx++] = bytesPerSector & 0xFF;
@@ -761,13 +765,24 @@ static void doModeSelect(void)
 				(((uint32_t)scsiDev.data[idx+5]) << 16) |
 				(((uint32_t)scsiDev.data[idx+6]) << 8) |
 				scsiDev.data[idx+7];
-			if ((bytesPerSector < MIN_SECTOR_SIZE) ||
+			int isTape = scsiDev.target->cfg->deviceType == S2S_CFG_SEQUENTIAL;
+			if (isTape && bytesPerSector == 0)
+			{
+				// SCSI-2 10.3.3: a tape block length of zero selects
+				// variable-length blocks; the fixed block length stays.
+				scsiDev.target->liveCfg.tapeBlockMode = TAPE_BLOCK_MODE_VARIABLE;
+			}
+			else if ((bytesPerSector < MIN_SECTOR_SIZE) ||
 				(bytesPerSector > MAX_SECTOR_SIZE))
 			{
 				goto bad;
 			}
 			else
 			{
+				if (isTape)
+				{
+					scsiDev.target->liveCfg.tapeBlockMode = TAPE_BLOCK_MODE_FIXED;
+				}
 				scsiDev.target->liveCfg.bytesPerSector = bytesPerSector;
 				if (bytesPerSector != scsiDev.target->cfg->bytesPerSector)
 				{

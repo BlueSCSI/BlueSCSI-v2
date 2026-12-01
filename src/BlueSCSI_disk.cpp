@@ -721,6 +721,7 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             img.tape_mark_index = 0;
             img.tape_mark_block_offset = 0;
             img.tape_load_next_file = true;
+            scsiTapeOpenImage(img);
         }
         else if (type == S2S_CFG_ZIP100)
         {

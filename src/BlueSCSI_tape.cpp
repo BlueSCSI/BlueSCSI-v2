@@ -23,7 +23,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* Tape image layout
+/* Record-structured tape images
+ *
+ * A single image file holding SIMH TAP records, or TPC records in a file
+ * named *.tpc, holds a whole tape with records of individual lengths and
+ * filemarks between them; BlueSCSI_tape_records.h describes the formats.
+ * An empty *.tap or *.tpc file is a blank tape in that format. Such an image
+ * starts in variable block mode, so that a READ returns one record and a
+ * WRITE writes one record of the transfer length, and
+ * BlueSCSI_tape_record_cmd.cpp executes the tape commands on it. Every other
+ * image is a raw image and uses the layout described next.
+ *
+ * Raw tape image layout
  *
  * A tape holds a sequence of tape files, each terminated by a filemark, and
  * ends with end-of-data after the last filemark. Two image layouts exist:
@@ -48,6 +59,7 @@
  */
 
 #include "BlueSCSI_disk.h"
+#include "BlueSCSI_tape_record_cmd.h"
 #include "BlueSCSI_log.h"
 #include "BlueSCSI_config.h"
 #include <BlueSCSI_platform.h>
@@ -58,6 +70,52 @@
 
 extern "C" {
 #include <scsi.h>
+}
+
+// Byte access to a tape image file for the record-structured formats
+class ImageTapeStream : public TapeStream
+{
+public:
+    explicit ImageTapeStream(ImageBackingStore &file) : m_file(file) {}
+    uint64_t size() override { return m_file.size(); }
+    bool read(uint64_t pos, void *buf, size_t len) override
+    {
+        return m_file.seek(pos) && m_file.read(buf, len) == (ssize_t)len;
+    }
+    bool write(uint64_t pos, const void *buf, size_t len) override
+    {
+        return m_file.seek(pos) && m_file.write(buf, len) == (ssize_t)len;
+    }
+    bool truncate(uint64_t len) override { return m_file.truncate(len); }
+    void flush() override { m_file.flush(); }
+
+private:
+    ImageBackingStore &m_file;
+};
+
+void scsiTapeOpenImage(image_config_t &img)
+{
+    TapeImageFormat format = TAPE_FORMAT_RAW;
+    bool pad = true;
+    if (!img.file.isFolder())
+    {
+        char name[MAX_FILE_PATH + 1] = {0};
+        img.file.getFilename(name, sizeof(name));
+        ImageTapeStream stream(img.file);
+        format = TapeRecordImage::detect(stream, name, &pad);
+    }
+    img.tape_records.init(format, pad, 0);
+
+    if (format != TAPE_FORMAT_RAW)
+    {
+        logmsg("---- Tape image holds ", (format == TAPE_FORMAT_TAP) ? "SIMH TAP" : "TPC",
+               " records", pad ? "" : " without padding bytes");
+        // Records are appended through SdFat so that the file grows.
+        if (img.file.isWritable())
+        {
+            img.file.truncate(img.file.size());
+        }
+    }
 }
 
 static void tapeCheckCondition(uint8_t key, uint16_t asc)
@@ -935,12 +993,45 @@ extern "C" uint8_t scsiTapeDensityCode()
     return selected ? selected : img.tape_density;
 }
 
+extern "C" int scsiTapeVariableBlocks()
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    switch (scsiDev.target->liveCfg.tapeBlockMode)
+    {
+        case TAPE_BLOCK_MODE_FIXED: return 0;
+        case TAPE_BLOCK_MODE_VARIABLE: return 1;
+        default: return img.tape_records.format() != TAPE_FORMAT_RAW;
+    }
+}
+
 extern "C" int scsiTapeCommand()
 {
     image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
     int commandHandled = 1;
 
     uint8_t command = scsiDev.cdb[0];
+
+    if (command == 0x1B)
+    {
+        // LOAD UNLOAD: the medium is loaded and unloaded at beginning of
+        // tape; the disk code handles the medium itself.
+        doRewind(img);
+        img.tape_records.rewind();
+        return 0;
+    }
+
+    if (img.tape_records.format() != TAPE_FORMAT_RAW)
+    {
+        ImageTapeStream stream(img.file);
+        img.tape_records.setCapacity((uint64_t)img.tape_capacity_mb << 20);
+        TapeRecordDrive drive;
+        drive.tape = &img.tape_records;
+        drive.stream = &stream;
+        drive.writable = img.file.isWritable();
+        drive.variable = scsiTapeVariableBlocks();
+        drive.block_length = scsiDev.target->liveCfg.bytesPerSector;
+        return scsiTapeRecordCommand(drive);
+    }
     if (command == 0x08)
     {
         // READ6
