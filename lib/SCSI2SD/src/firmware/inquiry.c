@@ -217,6 +217,7 @@ void s2s_scsiInquiry()
 		case S2S_CFG_FLOPPY_14MB:
 		case S2S_CFG_REMOVABLE:
 		case S2S_CFG_ZIP100:
+		case S2S_CFG_TLS:
 			scsiDev.data[1] |= 0x80; // Removable bit.
 			break;
 
@@ -345,6 +346,11 @@ uint8_t getDeviceTypeQualifier()
 	case S2S_CFG_PRINTER:
 		// printer device
 		return 0x02;
+		break;
+
+	case S2S_CFG_TLS:
+		// communications device
+		return 0x09;
 		break;
 
 	default:

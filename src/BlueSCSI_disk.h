@@ -192,8 +192,8 @@ void scsiDiskStartRead(uint32_t lba, uint32_t blocks);
 // Start data transfer from SCSI bus to disk image
 void scsiDiskStartWrite(uint32_t lba, uint32_t blocks);
 
-// Returns true if there is at least one network device active
-bool scsiDiskCheckAnyNetworkDevicesConfigured();
+// Returns true if there is at least one active device of the given type
+bool scsiDiskCheckAnyDevicesConfigured(S2S_CFG_TYPE type);
 
 
 // Switch to next Drive image if multiple have been configured
