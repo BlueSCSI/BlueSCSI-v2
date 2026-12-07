@@ -405,6 +405,7 @@ void s2s_scsiRequestSense(void)
 			scsiDev.data[0] = 0xF0; // Valid=1, tape always has meaningful info
 			scsiDev.data[2] |= scsiDev.target->sense.filemark ? 1 << 7 : 0;
 			scsiDev.data[2] |= scsiDev.target->sense.eom ? 1 << 6 : 0;
+			scsiDev.data[2] |= scsiDev.target->sense.ili ? 1 << 5 : 0;
 			scsiDev.data[3] = scsiDev.target->sense.info >> 24;
 			scsiDev.data[4] = scsiDev.target->sense.info >> 16;
 			scsiDev.data[5] = scsiDev.target->sense.info >> 8;
@@ -1445,6 +1446,9 @@ void scsiInit()
 			scsiDev.targets[i].cfg = cfg;
 
 			scsiDev.targets[i].liveCfg.bytesPerSector = cfg->bytesPerSector;
+			scsiDev.targets[i].liveCfg.tapeDensity = 0;
+			scsiDev.targets[i].liveCfg.tapeBufferedMode = 0;
+			scsiDev.targets[i].liveCfg.tapeBlockMode = TAPE_BLOCK_MODE_DEFAULT;
 		}
 		else
 		{

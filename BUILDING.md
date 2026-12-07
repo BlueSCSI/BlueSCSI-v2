@@ -147,3 +147,15 @@ utils/analyze_crashlog.sh log.txt
 ```
 
 Use `hbreak` in GDB for hardware breakpoints — RAM breakpoints can be unreliable on RP2040 since the boot routine overwrites them.
+
+## Host Unit Tests
+
+The `tests` directory holds unit tests that build with the host's C++ compiler and run without hardware, under AddressSanitizer and UndefinedBehaviorSanitizer. They cover the record-structured tape image formats and the SCSI tape commands on them.
+
+```bash
+cmake -S tests -B build/tests
+cmake --build build/tests
+ctest --test-dir build/tests --output-on-failure
+```
+
+Run `build/tests/test_tape <name>` to run only the tests whose name contains `<name>`, and set `TEST_LOG=1` to see the firmware's log messages.
