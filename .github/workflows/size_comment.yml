@@ -28,16 +28,23 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # workflow_run.pull_requests is empty for forks, so resolve the number
-      # from the head SHA rather than trusting anything in the artifact.
+      # workflow_run.pull_requests and /commits/{sha}/pulls are both empty for
+      # fork PRs, so match the head SHA against open PRs instead of trusting
+      # anything inside the artifact.
       - name: Resolve PR number
         id: pr
         if: steps.download.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
-          number=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls" --jq '.[0].number // empty')
+          number="${EVENT_PR}"
+          if [ -z "$number" ]; then
+            number=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+              | jq -r --arg sha "$HEAD_SHA" '.[] | select(.head.sha == $sha) | .number' \
+              | head -n 1)
+          fi
           echo "number=${number}" >> "$GITHUB_OUTPUT"
 
       # The firmware zip / UF2s built for this PR.
