@@ -41,16 +41,18 @@ extern "C" {
 #define PICO_W_LONG_BLINK_DELAY 200
 #define PICO_W_SHORT_BLINK_DELAY 75
 
-// Keep the CYW43 PIO clock near the SDK default (~62.5 MHz, 31.25 MHz SPI) across speed grades.
-#define CYW43_PIO_TARGET_HZ 62500000u
+// Keep the CYW43 SPI clock around or below 50 MHz (PIO clock = 2 * SPI).
+// Uses an integer divider so defaults (<= 204 MHz) keep the SDK div=2
+// untouched while TurboMax (250-251 MHz) drops to div=3 (~42 MHz SPI).
+#define CYW43_PIO_MAX_HZ 102000000u
 
 static void platform_network_set_bus_clkdiv()
 {
 #if CYW43_PIO_CLOCK_DIV_DYNAMIC
-	uint32_t div256 = (uint32_t)(((uint64_t)clock_get_hz(clk_sys) * 256u) / CYW43_PIO_TARGET_HZ);
-	if (div256 < 256u)
-		div256 = 256u;
-	cyw43_set_pio_clkdiv_int_frac8(div256 / 256u, (uint8_t)(div256 % 256u));
+	uint32_t div = (clock_get_hz(clk_sys) + CYW43_PIO_MAX_HZ - 1u) / CYW43_PIO_MAX_HZ;
+	if (div < 2u)
+		div = 2u;
+	cyw43_set_pio_clkdiv_int_frac8(div, 0);
 #endif
 }
 
