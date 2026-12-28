@@ -37,6 +37,7 @@
 #include "printer.h"
 #include "tape.h"
 #include "mo.h"
+#include "tls.h"
 #include "vendor.h"
 #include "bluescsi_toolbox.h"
 #include "AmigaWIFI/AmigaWIFI.h"
@@ -719,6 +720,9 @@ static void process_Command()
 		((cfg->deviceType == S2S_CFG_AMIGAWIFI && amigaWifiCommand())) ||
 		((cfg->deviceType == S2S_CFG_NETWORK && scsiNetworkCommand())) ||
 #endif // BLUESCSI_NETWORK
+#ifdef BLUESCSI_TLS
+		((cfg->deviceType == S2S_CFG_TLS && scsiTLSCommand())) ||
+#endif // BLUESCSI_TLS
 		((cfg->deviceType == S2S_CFG_PRINTER) && scsiPrinterCommand()) ||
 		((cfg->deviceType == S2S_CFG_MO) && scsiMOCommand()))
 	{

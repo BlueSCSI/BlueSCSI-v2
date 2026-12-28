@@ -151,6 +151,13 @@ void platform_write_led_override(bool state);
 // Disable the status LED
 void platform_disable_led(void);
 
+#ifdef BLUESCSI_TLS
+void platform_tls_init(void);
+
+// Run func on core 1 through the core 1 dispatcher and wait for it to return
+void platform_run_on_core1(void (*func)(void));
+#endif
+
 #ifdef BLUESCSI_ULTRA_WIDE
 // Use SCA LED for output (this is slow)
 void platform_use_sca_led(void);
