@@ -34,7 +34,7 @@ extern "C" {
 
 volatile int g_scsiHostPhyReset;
 int g_scsiHostBusWidth;
-bool perform_parity_checking = true;
+static bool perform_parity_checking = true;
 
 #ifndef PLATFORM_HAS_INITIATOR_MODE
 
@@ -390,6 +390,7 @@ uint32_t scsiHostWrite(const uint8_t *data, uint32_t count)
 uint32_t scsiHostRead(uint8_t *data, uint32_t count)
 {
     int parityError = 0;
+    int *parityPtr = perform_parity_checking ? &parityError : nullptr;
     uint32_t fullcount = count;
 
     int cd_start = SCSI_IN(CD);
@@ -398,7 +399,7 @@ uint32_t scsiHostRead(uint8_t *data, uint32_t count)
     if ((count & 1) == 0 && ((uint32_t)data & 1) == 0)
     {
         // Even number of bytes, use accelerated routine
-        count = scsi_accel_host_read(data, count, &parityError, g_scsiHostBusWidth, &g_scsiHostPhyReset);
+        count = scsi_accel_host_read(data, count, parityPtr, g_scsiHostBusWidth, &g_scsiHostPhyReset);
     }
     else
     {
@@ -429,12 +430,12 @@ uint32_t scsiHostRead(uint8_t *data, uint32_t count)
 
             if (g_scsiHostBusWidth == 0)
             {
-                data[i] = scsiHostReadOneByte(&parityError);
+                data[i] = scsiHostReadOneByte(parityPtr);
             }
 #ifdef BLUESCSI_ULTRA_WIDE
             else if (g_scsiHostBusWidth == 1)
             {
-                uint16_t word = scsiHostReadOneWord(&parityError);
+                uint16_t word = scsiHostReadOneWord(parityPtr);
                 data[i++] = word & 0xFF;
                 if (i < count) data[i] = word >> 8;
             }
