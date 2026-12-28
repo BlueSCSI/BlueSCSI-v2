@@ -11,13 +11,16 @@ jobs:
     name: Analyze crash log
     runs-on: ubuntu-latest
     if: |
-      (github.event_name == 'issue_comment' && (
-        contains(github.event.comment.body, 'CRASH') ||
-        contains(github.event.comment.body, 'WATCHDOG'))) ||
-      (github.event_name == 'issues' && (
-          contains(github.event.issue.body, 'CRASH') ||
-          contains(github.event.issue.body, 'WATCHDOG')))
+      (github.event_name == 'issue_comment' &&
+        contains(github.event.comment.body, 'FW Version:') && (
+          contains(github.event.comment.body, 'CRASH!') ||
+          contains(github.event.comment.body, 'WATCHDOG TIMEOUT'))) ||
+      (github.event_name == 'issues' &&
+        contains(github.event.issue.body, 'FW Version:') && (
+          contains(github.event.issue.body, 'CRASH!') ||
+          contains(github.event.issue.body, 'WATCHDOG TIMEOUT')))
     permissions:
+      actions: read
       issues: write
 
     steps:
@@ -26,7 +29,8 @@ jobs:
 
       - name: Install tools
         run: |
-          sudo apt-get install binutils-arm-none-eabi
+          sudo apt-get update
+          sudo apt-get install -y binutils-arm-none-eabi unzip
 
       - name: Analyze crash log from issue body
         if: github.event_name == 'issues'
@@ -34,12 +38,16 @@ jobs:
           ISSUE_ID: ${{ github.event.issue.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID}/comments --jq '.[-1].body' | grep Automatic && exit 0 # Comment only once
-          gh api repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID} --jq '.body' > comment.txt
+          if gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID}/comments" --jq '.[].body' | grep -q 'Automatic analysis of the crash log:'; then
+            exit 0
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID}" --jq '.body' > comment.txt
           echo -e 'Automatic analysis of the crash log:\n\n<pre>' > output.txt
-          utils/analyze_crashlog.sh comment.txt | tee -a output.txt
+          utils/analyze_crashlog.sh comment.txt | tee -a output.txt || true
           echo '</pre>' >> output.txt
-          grep '^0x' output.txt && gh issue comment ${ISSUE_ID} --body-file output.txt
+          if grep -q '^0x' output.txt; then
+            gh issue comment "${ISSUE_ID}" --body-file output.txt
+          fi
 
       - name: Analyze crash log from issue comment
         if: github.event_name == 'issue_comment'
@@ -47,8 +55,13 @@ jobs:
           ISSUE_ID: ${{ github.event.issue.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID}/comments --jq '.[-1].body' > comment.txt
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_ID}/comments" --jq '.[-1].body' > comment.txt
+          if grep -q 'Automatic analysis of the crash log:' comment.txt; then
+            exit 0
+          fi
           echo -e 'Automatic analysis of the crash log:\n\n<pre>' > output.txt
-          utils/analyze_crashlog.sh comment.txt | tee -a output.txt
+          utils/analyze_crashlog.sh comment.txt | tee -a output.txt || true
           echo '</pre>' >> output.txt
-          grep '^0x' output.txt && gh issue comment ${ISSUE_ID} --body-file output.txt
+          if grep -q '^0x' output.txt; then
+            gh issue comment "${ISSUE_ID}" --body-file output.txt
+          fi
