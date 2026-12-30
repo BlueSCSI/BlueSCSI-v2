@@ -72,8 +72,8 @@
 // so a deadline that covers a whole multi-block burst fails legitimate cards:
 // a 64 block burst is entitled to 16s and used to get 1s in total. Time each
 // block separately, and cap the burst only to keep the 15s watchdog clear.
-#define SDIO_BLOCK_TIMEOUT_MS 1000
-#define SDIO_BURST_TIMEOUT_MS 4000
+#define SDIO_BLOCK_TIMEOUT_US 1000000
+#define SDIO_BURST_TIMEOUT_US 4000000
 
 enum sdio_transfer_state_t { SDIO_IDLE, SDIO_RX, SDIO_TX, SDIO_TX_WAIT_IDLE};
 
@@ -86,8 +86,8 @@ static struct {
     pio_sm_config pio_cfg_data_tx;
 
     sdio_transfer_state_t transfer_state;
-    uint32_t transfer_start_time;   // restarted on every completed block
-    uint32_t burst_start_time;      // start of the whole multi-block transfer
+    volatile uint32_t transfer_start_us; // restarted on every completed block, by the IRQ when writing
+    uint32_t burst_start_us;        // start of the whole multi-block transfer
     uint32_t *data_buf;
     uint32_t blocks_done; // Number of blocks transferred so far
     uint32_t total_blocks; // Total number of blocks to transfer
@@ -115,6 +115,18 @@ static struct {
 } g_sdio;
 
 void rp2040_sdio_dma_irq();
+
+// The IRQ handler moves transfer_start_us when a written block completes. Read it
+// before the clock: the other way round, an IRQ in between leaves a start time later
+// than "now", the difference wraps, and a healthy write fails as timed out at once.
+// Microseconds because platform_millis() does not wrap at 2^32.
+static inline __attribute__((always_inline)) bool sdio_transfer_timed_out()
+{
+    uint32_t block_start = g_sdio.transfer_start_us;
+    uint32_t now = time_us_32();
+    return (uint32_t)(now - block_start) > SDIO_BLOCK_TIMEOUT_US ||
+           (uint32_t)(now - g_sdio.burst_start_us) > SDIO_BURST_TIMEOUT_US;
+}
 
 /*******************************************************
  * Checksum algorithms
@@ -225,7 +237,7 @@ waitagain:
     {
         // SD Spec says CMD6 transaction timeout is 100ms
         // ACMD13 is likely similar
-        if ((uint32_t)(platform_millis() - g_sdio.transfer_start_time) > 100)
+        if ((uint32_t)(time_us_32() - g_sdio.transfer_start_us) > 100000)
         {
 
 #ifdef SDIO_DEBUG
@@ -613,8 +625,8 @@ sdio_status_t rp2040_sdio_rx_start(uint8_t *buffer, uint32_t num_blocks, uint32_
     assert(((uint32_t)buffer & 3) == 0 && num_blocks <= SDIO_MAX_BLOCKS);
 
     g_sdio.transfer_state = SDIO_RX;
-    g_sdio.transfer_start_time = platform_millis();
-    g_sdio.burst_start_time = g_sdio.transfer_start_time;
+    g_sdio.transfer_start_us = time_us_32();
+    g_sdio.burst_start_us = g_sdio.transfer_start_us;
     g_sdio.data_buf = (uint32_t*)buffer;
     g_sdio.blocks_done = 0;
     g_sdio.total_blocks = num_blocks;
@@ -764,7 +776,7 @@ sdio_status_t rp2040_sdio_rx_poll(uint32_t *bytes_complete)
         if (blocks_done != g_sdio.blocks_done)
         {
             // Progress: this block is not the one that is stuck.
-            g_sdio.transfer_start_time = platform_millis();
+            g_sdio.transfer_start_us = time_us_32();
             g_sdio.blocks_done = blocks_done;
         }
 
@@ -792,8 +804,7 @@ sdio_status_t rp2040_sdio_rx_poll(uint32_t *bytes_complete)
             return SDIO_ERR_DATA_CRC;
         }
     }
-    else if ((uint32_t)(platform_millis() - g_sdio.transfer_start_time) > SDIO_BLOCK_TIMEOUT_MS ||
-             (uint32_t)(platform_millis() - g_sdio.burst_start_time) > SDIO_BURST_TIMEOUT_MS)
+    else if (sdio_transfer_timed_out())
     {
         sdio_log_data_timeout("rp2040_sdio_rx_poll()", SDIO_DATA_SM, g_sdio.pio_data_rx_offset);
         rp2040_sdio_stop();
@@ -887,8 +898,8 @@ sdio_status_t rp2040_sdio_tx_start(const uint8_t *buffer, uint32_t num_blocks)
     assert(((uint32_t)buffer & 3) == 0 && num_blocks <= SDIO_MAX_BLOCKS);
 
     g_sdio.transfer_state = SDIO_TX;
-    g_sdio.transfer_start_time = platform_millis();
-    g_sdio.burst_start_time = g_sdio.transfer_start_time;
+    g_sdio.transfer_start_us = time_us_32();
+    g_sdio.burst_start_us = g_sdio.transfer_start_us;
     g_sdio.data_buf = (uint32_t*)buffer;
     g_sdio.blocks_done = 0;
     g_sdio.total_blocks = num_blocks;
@@ -995,7 +1006,7 @@ static void rp2040_sdio_tx_irq()
             }
 
             g_sdio.blocks_done++;
-            g_sdio.transfer_start_time = platform_millis();
+            g_sdio.transfer_start_us = time_us_32();
             if (g_sdio.blocks_done < g_sdio.total_blocks)
             {
                 sdio_start_next_block_tx();
@@ -1036,8 +1047,7 @@ sdio_status_t rp2040_sdio_tx_poll(uint32_t *bytes_complete)
         rp2040_sdio_stop();
         return g_sdio.wr_status;
     }
-    else if ((uint32_t)(platform_millis() - g_sdio.transfer_start_time) > SDIO_BLOCK_TIMEOUT_MS ||
-             (uint32_t)(platform_millis() - g_sdio.burst_start_time) > SDIO_BURST_TIMEOUT_MS)
+    else if (sdio_transfer_timed_out())
     {
         sdio_log_data_timeout("rp2040_sdio_tx_poll()", SDIO_CMD_SM, g_sdio.pio_data_tx_offset);
 
